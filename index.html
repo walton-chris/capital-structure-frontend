@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Capital Structure Breakpoint Engine</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState } = React;
+        
+        // IMPORTANT: Replace with your Railway backend URL
+        const API_BASE_URL = 'https://capital-structure-backend-production.up.railway.app';
+        
+        function App() {
+            const [file, setFile] = useState(null);
+            const [uploadStatus, setUploadStatus] = useState('');
+            const [uploadedFileId, setUploadedFileId] = useState(null);
+            const [extractionStatus, setExtractionStatus] = useState('');
+            
+            const handleFileChange = async (e) => {
+                const selectedFile = e.target.files?.[0];
+                if (!selectedFile) return;
+                
+                const maxSize = 6 * 1024 * 1024;
+                if (selectedFile.size > maxSize) {
+                    setUploadStatus('Error: File too large (max 6MB)');
+                    return;
+                }
+                
+                setUploadStatus('Reading file...');
+                
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    try {
+                        setUploadStatus('Uploading...');
+                        
+                        const base64WithPrefix = reader.result;
+                        const base64Content = base64WithPrefix.split(',')[1] || base64WithPrefix;
+                        
+                        const response = await fetch(`${API_BASE_URL}/api/documents/upload`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                file_content: base64Content,
+                                file_name: selectedFile.name
+                            })
+                        });
+                        
+                        if (!response.ok) {
+                            const errorData = await response.json().catch(() => ({ 
+                                detail: `Upload failed with status ${response.status}` 
+                            }));
+                            throw new Error(errorData.detail || 'Upload failed');
+                        }
+                        
+                        const result = await response.json();
+                        setUploadStatus(result.message);
+                        setUploadedFileId(result.file_id);
+                        
+                    } catch (err) {
+                        setUploadStatus(`Error: ${err.message}`);
+                    }
+                };
+                
+                reader.onerror = () => {
+                    setUploadStatus('Error: Failed to read file');
+                };
+                
+                reader.readAsDataURL(selectedFile);
+            };
+            
+            const handleExtract = async () => {
+                if (!uploadedFileId) {
+                    setExtractionStatus('Error: No file uploaded');
+                    return;
+                }
+                
+                setExtractionStatus('Extracting data...');
+                
+                try {
+                    const response = await fetch(`${API_BASE_URL}/api/documents/extract`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file_id: uploadedFileId })
+                    });
+                    
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({ 
+                            detail: `Extraction failed with status ${response.status}` 
+                        }));
+                        throw new Error(errorData.detail || 'Extraction failed');
+                    }
+                    
+                    const data = await response.json();
+                    setExtractionStatus('Success! Data extracted:');
+                    console.log('Extracted data:', data);
+                    
+                } catch (err) {
+                    setExtractionStatus(`Error: ${err.message}`);
+                }
+            };
+            
+            return (
+                <div className="min-h-screen bg-gray-50 py-12 px-4">
+                    <div className="max-w-3xl mx-auto">
+                        <h1 className="text-4xl font-bold text-gray-900 mb-2">
+                            Capital Structure Breakpoint Engine
+                        </h1>
+                        <p className="text-gray-600 mb-8">
+                            Upload financial documents for AI-powered data extraction
+                        </p>
+                        
+                        <div className="bg-white rounded-lg shadow-md p-6 mb-6">
+                            <h2 className="text-xl font-semibold mb-4">Document Upload</h2>
+                            <input
+                                type="file"
+                                onChange={handleFileChange}
+                                accept=".pdf,.txt,.docx,.xlsx"
+                                className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                            />
+                            {uploadStatus && (
+                                <p className={`mt-3 text-sm ${uploadStatus.includes('Error') ? 'text-red-600' : 'text-gray-600'}`}>
+                                    {uploadStatus}
+                                </p>
+                            )}
+                        </div>
+                        
+                        {uploadedFileId && (
+                            <div className="bg-white rounded-lg shadow-md p-6">
+                                <h2 className="text-xl font-semibold mb-4">Extract Data</h2>
+                                <button
+                                    onClick={handleExtract}
+                                    disabled={extractionStatus === 'Extracting data...'}
+                                    className="px-6 py-2 bg-blue-600 text-white rounded-md font-semibold hover:bg-blue-700 disabled:bg-gray-400 transition-colors"
+                                >
+                                    {extractionStatus === 'Extracting data...' ? 'Extracting...' : 'Extract Data'}
+                                </button>
+                                {extractionStatus && (
+                                    <p className={`mt-3 text-sm ${extractionStatus.includes('Error') ? 'text-red-600' : 'text-green-600'}`}>
+                                        {extractionStatus}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        
+                        <div className="mt-8 text-center text-sm text-gray-500">
+                            Backend: {API_BASE_URL}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
